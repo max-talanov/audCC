@@ -710,29 +710,76 @@ PY
 ```
 Counts may differ by 1-2 spikes at the run-end boundary; everything before must be equal.
 
-## V120: 120 s with membrane-potential recording (prepared 2026-11-20)
+## V120: 120 s with membrane-potential recording (prepared 2026-11-20, finalised 2026-11-21)
 
-New flags `--vm-record N` (N sampled cells per population, 0 = off) and `--vm-dt` (ms) in
-`neuron/ctx_thalamus_mpi.py`. **This file changed: upload it first** (the md5 of the previous version was
-5715327ff9be5b625d0a1bb348f3f0c7; the new one is 751d742dc919da132842c621235dd30d):
+Purpose: membrane potential of the model cells (do the cortical pyramidal cells have UP and DOWN states?), 8 seeds for
+error bars. New flags `--vm-record N` (N sampled cells per population, 0 = off) and `--vm-dt` (ms) in
+`neuron/ctx_thalamus_mpi.py`. Off by default; it only reads `v`, so the spikes must equal B120 for the same seed.
+Tested locally on 1, 4 and 8 ranks (not on 100); a local 40 s run gave 1.06 million spikes against 1.08 million per
+40 s in B120 seed 0.
+
+**1. Upload the changed file** (md5 now `751d742dc919da132842c621235dd30d`, before `5715327ff9be5b625d0a1bb348f3f0c7`;
+`closed_loop.py` unchanged). From the repo root, same destination as the earlier uploads:
 
 ```bash
-rsync -av neuron/ctx_thalamus_mpi.py <user>@<mn5-login>:/gpfs/projects/uab100/audCC/neuron/
+rsync -av neuron/ctx_thalamus_mpi.py USER@glogin1.bsc.es:/gpfs/projects/uab100/audCC/neuron/
 ```
 
-Same network and settings as B120, one flag added. Every cell records its soma potential at 1 kHz
-(about 5 GB over all ranks for 120 s, 50 MB per rank); the output holds the mean over each population and the
-traces of the first 10 cells of each.
+On MN5 check it arrived:
+
+```bash
+md5sum /gpfs/projects/uab100/audCC/neuron/ctx_thalamus_mpi.py
+```
+
+**2. Optional 10 s test** (one job, about 5 minutes; skip it if the queue is slow, the code is tested):
 
 ```bash
 cd /gpfs/projects/uab100/audCC
 C=SCALE=1.65,TSTOP=120000,G_I_E_L5=0.02,G_L5_REC=0.013,TAU2_L5_REC=200,TAUR_L5E_RS=120,L5_REC_MECH=nmda,SPINDLE=stage2
-for s in 0 1 2 3; do
+sbatch -A uab100 -q acc_resc --time=00:15:00 --export=ALL,${C/TSTOP=120000/TSTOP=10000},HET_SEED=0,EXTRA_ARGS="--cx-noise-rate 200 --vm-record 10",TAG=v10_test run_ctx_nrn.sh
+```
+
+**3. The production runs**, same network and settings as B120 (the only difference is `--vm-record 10`). Every
+cell records its soma potential at 1 kHz (about 5 GB over all ranks for 120 s, about 50 MB per rank); the npz holds
+the mean over each population and the traces of the first 10 cells of each (about 50 MB per run).
+
+```bash
+cd /gpfs/projects/uab100/audCC
+C=SCALE=1.65,TSTOP=120000,G_I_E_L5=0.02,G_L5_REC=0.013,TAU2_L5_REC=200,TAUR_L5E_RS=120,L5_REC_MECH=nmda,SPINDLE=stage2
+for s in 0 1 2 3 4 5 6 7; do
   sbatch -A uab100 -q acc_resc --time=01:00:00 --export=ALL,$C,HET_SEED=$s,EXTRA_ARGS="--cx-noise-rate 200 --vm-record 10",TAG=v120_s$s run_ctx_nrn.sh
 done
 ```
 
-Check: `tstop 120000 ms`, `total cells 5031`; the npz must contain `vm_mean_l23e` etc. Spikes should equal B120 for the
-same seed (the recording does not change the dynamics): compare as in the B120 section. Analyse locally with
-`python3 neuron/vm_report.py --run v120_s0.npz --out-prefix figures/v120_s0 --out-txt res/<folder>/v120_s0_table.txt`.
-Local run on 8 cores (40 s, 5031 cells) took 79 minutes, so the MN5 time limit is no problem.
+**4. Check each `slurmout_ctx_*.txt`**: `tstop 120000 ms`, `total cells 5031`, no `open loop` or `closed loop` line, wall
+about 6-10 minutes (B120 was about 360 s; the recording adds some memory traffic). The log must not contain
+`Traceback`.
+
+**5. Bring back** `out/v120_s*.npz` and the logs to a new folder under `res/` (the npz are large, about 50 MB each):
+
+```bash
+mkdir -p res/<date>/v120
+rsync -av 'USER@glogin1.bsc.es:/gpfs/projects/uab100/audCC/out/v120_s*.npz' 'USER@glogin1.bsc.es:/gpfs/projects/uab100/audCC/slurmout_ctx_*.txt' 'USER@glogin1.bsc.es:/gpfs/projects/uab100/audCC/slurmerr_ctx_*.txt' res/<date>/v120/
+```
+
+**6. Check against B120** (locally, same seed and rank count, so spikes should be identical):
+
+```bash
+python3 - <<'PY'
+import numpy as np
+for s in range(8):
+    a = np.load(f'res/<date>/v120/v120_s{s}.npz', allow_pickle=True)
+    b = np.load(f'res/2026-11-16/ctx/b120_s{s}.npz', allow_pickle=True)
+    ta, tb = np.sort(a['times']), np.sort(b['times'])
+    n = min(len(ta), len(tb))
+    print(s, len(ta), len(tb), bool((ta[:n] == tb[:n]).all()), 'vm_mean_l23e' in a.files)
+PY
+```
+
+If the spike times differ, the recording changed the dynamics: stop and report; do not analyse the Vm.
+
+**7. Analyse** (one seed at a time; the figures and table go to the report):
+
+```bash
+python3 neuron/vm_report.py --run res/<date>/v120/v120_s0.npz --out-prefix figures/v120_s0 --out-txt res/<date>/v120/v120_s0_table.txt
+```
