@@ -4,11 +4,14 @@
 #SBATCH --error=audcc_%j.slurmerr
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=50
+#SBATCH --cpus-per-task=48
 #SBATCH --time=02:00:00
-#SBATCH --partition=gp_bsccs
+#SBATCH --partition=g100_usr_prod
+#SBATCH --account=EIRI_E_LSNMIF
+# ^ your G100 project account: run `saldo -b` on a login node to see it
 
-# Auditory thalamo-cortical sleep model (slow waves + sleep spindles) on MN5.
+# Auditory thalamo-cortical sleep model (slow waves + sleep spindles) on
+# CINECA Galileo100 (G100).
 # One task, many NEST threads (shared-memory); NEST scales ~linearly in neurons.
 #
 # ---- typical runs -----------------------------------------------------------
@@ -33,8 +36,11 @@
 #  sbatch --export=ALL,CONFIG=config/network_auditory_mn5.yaml,MODEL=ht_neuron run.sh
 #
 # ---- notes ------------------------------------------------------------------
-#  * Adjust --account/--qos/--partition to your MN5 project.
-#  * MN5 gpp nodes have 112 cores; --cpus-per-task can go up to that. Measured
+#  * G100: set --account (see `saldo -b`). Partitions: g100_usr_prod (production,
+#    <=24 h; add --qos=g100_qos_lprod for up to 4 days), g100_usr_dbg (<=1 h,
+#    quick tests), g100_usr_bmem (3 TB fat nodes, if memory runs out).
+#    sbatch -A/-p/--qos on the command line override the lines above.
+#  * G100 thin nodes have 48 cores; --cpus-per-task can go up to that. Measured
 #    thread scaling on this model tapered past ~8 threads on a laptop, so more
 #    cores help but sub-linearly -- do not assume 112x.
 #  * tc_run.py SELF-VALIDATES: it exits non-zero if the ~1 Hz slow wave or the
@@ -77,6 +83,8 @@ export OMP_PLACES=cores
 # ---- environment ------------------------------------------------------------
 # Load a Python/NEST module or activate a venv that provides NEST 3.x here.
 # NEST is NOT pip-installable (see requirements.txt).
+# On G100 look for a NEST module with `module avail nest` (or `modmap -m nest`);
+# module names below are examples, not verified G100 names.
 # module load python/3.12
 # module load nest/3.9
 # source "$HOME/audcc-venv/bin/activate"
