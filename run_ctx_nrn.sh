@@ -65,8 +65,8 @@ echo "python : $PY"
 
 "$PY" -c "import neuron" 2>/dev/null || {
     echo "ERROR: '$PY' cannot import neuron."
-    echo "       NEURON is provided by a module on MN5 -- do NOT pip install."
-    echo "       Try:  module spider neuron   then resubmit with NEURON_MODULE=<name>"
+    echo "       MN5: NEURON comes from a module (module spider neuron)."
+    echo "       G100: activate the venv made by g100_setup.sh (run_ctx_nrn_g100.sh does it)."
     exit 1
 }
 "$PY" -c "import numpy" 2>/dev/null || { echo "ERROR: numpy unavailable"; exit 1; }
@@ -93,6 +93,20 @@ if [ "$NEED_RECOMPILE" = "1" ]; then
 fi
 cd "$WORKDIR"
 
+# --- MPI launcher -------------------------------------------------------
+# LAUNCH (optional): the MPI launcher. Default "srun --mpi=pmix" (MN5).
+# run_ctx_nrn_g100.sh sets it for Galileo100. Before the run, check that
+# NEURON really sees all ranks: if MPI is not initialised, every task would
+# run the whole network alone (N identical serial runs) -- abort instead.
+read -r -a LAUNCH_CMD <<< "${LAUNCH:-srun --mpi=pmix}"
+echo "launch : ${LAUNCH_CMD[*]}"
+NHOST=$("${LAUNCH_CMD[@]}" "$PY" -c "from neuron import h; h.nrnmpi_init(); pc=h.ParallelContext(); print(int(pc.nhost())) if pc.id()==0 else None" 2>/dev/null | grep -E '^[0-9]+$' | head -1 || true)
+if [ -n "${SLURM_NTASKS:-}" ] && [ "${NHOST:-0}" != "$SLURM_NTASKS" ]; then
+    echo "ERROR: NEURON sees ${NHOST:-no} MPI ranks, Slurm gave $SLURM_NTASKS. MPI is not working with this launcher/module."
+    exit 1
+fi
+echo "mpi    : NEURON sees ${NHOST:-?} ranks"
+
 SCALE="${SCALE:-1.0}"
 TSTOP="${TSTOP:-200000}"
 CONV="${CONV:-100}"
@@ -109,7 +123,7 @@ if [ -n "${SWEEP_G_RE_RE:-}" ]; then
     # point cheap; this is NOT the 200s production run.
     SWEEP_ARGS=()
     [ -n "${SWEEP_TSTOP:-}" ] && SWEEP_ARGS+=(--sweep-tstop "$SWEEP_TSTOP")
-    srun --mpi=pmix "$PY" neuron/ctx_thalamus_mpi.py \
+    "${LAUNCH_CMD[@]}" "$PY" neuron/ctx_thalamus_mpi.py \
         --sweep-g-re-re "$SWEEP_G_RE_RE" --scale "$SCALE" --conv "$CONV" \
         "${SWEEP_ARGS[@]}"
 elif [ "${BENCH:-0}" = "1" ]; then
@@ -119,7 +133,7 @@ elif [ "${BENCH:-0}" = "1" ]; then
     BENCH_ARGS=()
     [ -n "${BENCH_SCALES:-}" ] && BENCH_ARGS+=(--bench-scales "$BENCH_SCALES")
     [ -n "${BENCH_MS:-}" ] && BENCH_ARGS+=(--bench-ms "$BENCH_MS")
-    srun --mpi=pmix "$PY" neuron/ctx_thalamus_mpi.py --bench --conv "$CONV" "${BENCH_ARGS[@]}"
+    "${LAUNCH_CMD[@]}" "$PY" neuron/ctx_thalamus_mpi.py --bench --conv "$CONV" "${BENCH_ARGS[@]}"
 else
     # G_RE_RE/G_RE_RE_SD (optional): mean/SD of the distributed RE<->RE
     # lateral-inhibition weight. Unset -> ctx_thalamus_mpi.py's own defaults
@@ -178,7 +192,7 @@ else
     # shellcheck disable=SC2206
     [ -n "${EXTRA_ARGS:-}" ] && PROD_ARGS+=(${EXTRA_ARGS})
     echo "args   : --scale $SCALE --tstop $TSTOP --conv $CONV ${PROD_ARGS[*]}"
-    srun --mpi=pmix "$PY" neuron/ctx_thalamus_mpi.py \
+    "${LAUNCH_CMD[@]}" "$PY" neuron/ctx_thalamus_mpi.py \
         --scale "$SCALE" --tstop "$TSTOP" --conv "$CONV" \
         --out "out/${TAG}.npz" "${PROD_ARGS[@]}"
 fi
