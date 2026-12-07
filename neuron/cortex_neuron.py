@@ -44,6 +44,7 @@ ctx_thalamus_network.py for the TC -> L4 connection that activates them).
 """
 
 import os
+import platform
 import numpy as np
 from neuron import h
 
@@ -55,20 +56,23 @@ except ImportError:
 h.load_file("stdrun.hoc")
 _here = os.path.dirname(os.path.abspath(__file__))
 if not hasattr(h, "ical"):
-    _found = False
-    for arch in ("arm64", "x86_64", "aarch64", "."):
-        for lib in ("libnrnmech.so", "libnrnmech.dylib", ".libs/libnrnmech.so"):
+    # .so on Linux (MN5, G100), .dylib on macOS. Try this machine's
+    # architecture first and check that the library really loaded: a Mac
+    # arm64/ build copied to a Linux cluster used to be "found" first, failed
+    # to load silently, and surfaced as "ValueError: argument not a density
+    # mechanism name" on insert("hh2").
+    _arch = platform.machine()
+    for arch in [_arch] + [a for a in ("x86_64", "arm64", "aarch64", ".") if a != _arch]:
+        for lib in ("libnrnmech.so", ".libs/libnrnmech.so", "libnrnmech.dylib"):
             dll = os.path.join(_here, arch, lib)
-            if os.path.exists(dll):
-                h.nrn_load_dll(dll)
-                _found = True
+            if os.path.exists(dll) and h.nrn_load_dll(dll):
                 break
-        if _found:
+        if hasattr(h, "ical"):
             break
-    if not _found and not hasattr(h, "ical"):
+    if not hasattr(h, "ical"):
         raise RuntimeError(
-            "NMODL mechanisms not found under %s.\nCompile them first:\n"
-            "    cd %s && nrnivmodl mod" % (_here, _here))
+            "NMODL mechanisms not loaded from %s/%s (machine %s).\nCompile them first:\n"
+            "    cd %s && rm -rf %s && nrnivmodl mod" % (_here, _arch, _arch, _here, _arch))
 
 
 class PYCell:
