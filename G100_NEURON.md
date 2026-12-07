@@ -3,73 +3,63 @@
 The current model is the NEURON one (`run_ctx_nrn.sh` → `neuron/ctx_thalamus_mpi.py`), the same as on MN5
 (`MN5_NEURON.md`). **NEST is not used**: `run.sh` / `tc_run.py` is the old NEST thalamus-only path.
 
-On G100 only the `base` profile is loaded at login, so the plain `python3` has no numpy and no NEURON: everything
-comes from modules. There is no internet from G100 (no git, no pip from PyPI), so files go by rsync from the Mac,
-and NEURON should come from a CINECA module. `g100_env.sh` holds the module lines (edit once on G100),
-`g100_setup.sh` checks them and compiles the mechanisms, `run_ctx_nrn_g100.sh` is the job script.
+On G100 only the `base` profile is loaded at login, so the plain `python3` has no numpy and no NEURON. There is no
+internet from G100 (no git, no pip from PyPI), so files go by rsync from the Mac. **There is no NEURON module on G100**
+(`modmap -m neuron` finds nothing, checked 2026-12-06), so NEURON comes from Linux wheels downloaded on the Mac
+(`wheels_g100/`, about 140 MB, not in git) and installed offline (with numpy, also from `wheels_g100/`) into a venv on top of the
+`python/3.11.7--gcc--10.2.0` module, with `intel-oneapi-mpi/2021.10.0` for MPI (`cineca-hpyc/2023.10` is Python 3.8,
+too old for NEURON 9, so it is not used). `g100_env.sh` holds the module lines, `g100_setup.sh`
+creates the venv and compiles the mechanisms, `run_ctx_nrn_g100.sh` is the job script.
 
-Prepared 2026-12-05, **not yet run on G100**; the module names in `g100_env.sh` are guesses until step 2.
-Login `mtalanov@login.g100.cineca.it` (2FA as usual). Below the files go to `~/audCC`; change that path everywhere
-if your copy is elsewhere.
+Prepared 2026-12-06, **not yet run on G100**. Login `mtalanov@login.g100.cineca.it` (2FA as usual). Below the files
+go to `~/audCC` and the venv to `~/audcc-nrn`.
 
-## 1. Upload (on the Mac, from the repo root)
+## 1. Wheels and upload (on the Mac, from the repo root)
+
+Download the NEURON Linux wheels once (all Python versions the module might have; 3.9 only has NEURON 9.0.1):
 
 ```bash
-rsync -av --relative run_ctx_nrn.sh run_ctx_nrn_g100.sh g100_setup.sh g100_env.sh G100_NEURON.md neuron/ctx_thalamus_mpi.py neuron/tc_neuron.py neuron/cortex_neuron.py neuron/brain_state.py neuron/auditory_input.py neuron/closed_loop.py neuron/mod neuron/stim mtalanov@login.g100.cineca.it:~/audCC/
+for v in 3.10 3.11 3.12; do python3 -m pip download -q --dest wheels_g100 --platform manylinux2014_x86_64 --platform manylinux_2_28_x86_64 --python-version $v --only-binary=:all: neuron==9.0.2; done
 ```
 
-`g100_env.sh` is overwritten by this; after you have edited it on G100 (step 2), leave it out of later uploads.
+```bash
+python3 -m pip download -q --dest wheels_g100 --platform manylinux2014_x86_64 --platform manylinux_2_28_x86_64 --python-version 3.9 --only-binary=:all: neuron==9.0.1
+```
 
-## 2. Find the modules and set up (login node, once)
+Upload:
+
+```bash
+rsync -av --relative run_ctx_nrn.sh run_ctx_nrn_g100.sh g100_setup.sh g100_env.sh G100_NEURON.md wheels_g100 neuron/ctx_thalamus_mpi.py neuron/tc_neuron.py neuron/cortex_neuron.py neuron/brain_state.py neuron/auditory_input.py neuron/closed_loop.py neuron/mod neuron/stim mtalanov@login.g100.cineca.it:~/audCC/
+```
+
+## 2. Setup (G100 login node, once)
 
 ```bash
 ssh mtalanov@login.g100.cineca.it
 ```
 
 ```bash
-cd ~/audCC
-modmap -m neuron
-modmap -m cineca-hpyc
-modmap -m intel-oneapi-mpi
+cd ~/audCC && bash g100_setup.sh
 ```
 
-Put the names and versions that exist into the function `g100_modules` in `g100_env.sh` (for example
-`module load autoload cineca-hpyc/<version>` and `module load autoload neuron/<version>`; if modmap shows NEURON in a
-profile, load `profile/<name>` before it). Then:
+It loads the modules, creates `~/audcc-nrn` (pip installs **only from the local `wheels_g100/`**, `--no-index`,
+nothing is downloaded), prints the Python, numpy, NEURON, mpirun and g++ versions, compiles `neuron/x86_64/` and ends
+with `setup done`. The MPI check should print `2` (if mpirun is not allowed on the login node it only warns; the smoke
+test checks MPI instead).
 
-```bash
-bash g100_setup.sh
-```
+If it fails:
 
-It must print the numpy and NEURON versions, compile `neuron/x86_64/` and end with `setup done`; the MPI check should
-print `2` (if mpirun is not allowed on the login node it only warns, and the smoke test checks MPI instead).
-
-**If there is no NEURON module (`modmap -m neuron` finds nothing):**
-
-- Plan B, offline wheels (no internet needed on G100). On the Mac, download Linux wheels for the Python version of
-  the G100 module (example for 3.11; use the version `g100_setup.sh` printed):
-
-  ```bash
-  python3 -m pip download --dest wheels_g100 --platform manylinux2014_x86_64 --python-version 3.11 --only-binary=:all: neuron
-  ```
-
-  ```bash
-  rsync -av wheels_g100 mtalanov@login.g100.cineca.it:~/audCC/
-  ```
-
-  On G100 (with the cineca-hpyc module loaded, so numpy comes from it):
-
-  ```bash
-  python3 -m venv --system-site-packages $HOME/audcc-nrn
-  $HOME/audcc-nrn/bin/pip install --no-index --find-links ~/audCC/wheels_g100 neuron
-  ```
-
-  then set `G100_VENV="$HOME/audcc-nrn"` in `g100_env.sh`, comment out the NEURON module line and rerun
-  `bash g100_setup.sh`. If pip in a venv is not allowed either, use plan C.
+- `no NEURON wheel for this Python`: the Python is not 3.9–3.12 (e.g. the Python 3.8 of `cineca-hpyc`); check the
+  python module in `g100_env.sh` (`modmap -m python`).
+- `nrnivmodl` compile errors: the system g++ is too old for NEURON 9 (C++17); `modmap -m gcc`, add
+  `module load gcc/<version>` to `g100_modules` in `g100_env.sh`, rerun.
+- the wheels do not load (glibc too old, they need glibc 2.28): use plan C.
 - Plan C, ask CINECA (superc@cineca.it) to install it, for example: *"Could you please make the NEURON simulator
   (version 9.x, https://nrn.readthedocs.io) available on Galileo100 as a module, built with MPI and Python 3 support
   (so that `from neuron import h` works with numpy and parallel runs use ParallelContext over MPI), including
   `nrnivmodl` for compiling NMODL mechanisms? Project EIRI_E_LSNMIF."*
+
+To redo the venv: `rm -rf ~/audcc-nrn` and rerun `bash g100_setup.sh`.
 
 ## 3. Smoke test (debug partition, about 2 minutes)
 
@@ -78,8 +68,8 @@ sbatch -p g100_usr_dbg --nodes=1 --ntasks=8 --mem=30G --time=00:10:00 --export=A
 ```
 
 In `slurmout_ctx_<job>.txt`: `mpi    : NEURON sees 8 ranks`, then `ranks 8 | total cells 305`. If it says
-`ERROR: NEURON sees 1 MPI ranks`, MPI does not work with this launcher: resubmit with `LAUNCH=srun` added to
-`--export`, or load the MPI module the NEURON module was built with.
+`ERROR: NEURON sees 1 MPI ranks`, NEURON did not find the MPI library: resubmit with `LAUNCH=srun` added to
+`--export`; if that also fails, send me the slurmout/slurmerr files.
 
 ## 4. V120: 120 s with membrane-potential recording, 8 seeds
 

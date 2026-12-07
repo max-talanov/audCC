@@ -1,20 +1,17 @@
 # Galileo100 environment for the NEURON model, sourced by g100_setup.sh and
-# run_ctx_nrn_g100.sh. EDIT THIS FILE ONCE on G100 with the module names that
-# exist there (nothing below is verified). Find them on a login node with:
-#     modmap -m neuron
-#     modmap -m cineca-hpyc        (Python with numpy, scipy, matplotlib, mpi4py)
-#     modmap -m intel-oneapi-mpi   (or: modmap -m openmpi)
-# Some modules live in a profile: modmap prints it; load it first, e.g.
-#     module load profile/lifesc
-# On G100, cineca-hpyc must be loaded with "autoload" (CINECA docs).
+# run_ctx_nrn_g100.sh. Module names checked with modmap on 2026-12-06/07
+# (all in profile base):
+#   python/3.11.7--gcc--10.2.0     NEURON 9 needs Python >= 3.9; cineca-hpyc/2023.10
+#                                  is Python 3.8, so it is NOT used
+#   intel-oneapi-mpi/2021.10.0     MPI (NEURON loads libmpi at run time)
+#   neuron                         NOT available on G100 -> NEURON and numpy come from
+#                                  the offline wheels in wheels_g100/, installed into
+#                                  the venv below by g100_setup.sh (no internet).
 
 g100_modules() {
-    module load autoload cineca-hpyc          # <- add /<version> as modmap shows
-    # module load profile/<profile-of-neuron> # <- if modmap lists NEURON under a profile
-    module load autoload neuron               # <- NEURON module name/version
-    # module load intel-oneapi-mpi            # <- only if the NEURON module does not load an MPI itself
+    module load autoload python/3.11.7--gcc--10.2.0
+    module load autoload intel-oneapi-mpi/2021.10.0
 }
 
-# Optional: a venv on top of the modules (plan B in G100_NEURON.md, offline wheels).
-# Leave empty to use the modules only.
-G100_VENV=""
+# venv with NEURON + numpy from wheels_g100/; created by g100_setup.sh if missing.
+G100_VENV="$HOME/audcc-nrn"

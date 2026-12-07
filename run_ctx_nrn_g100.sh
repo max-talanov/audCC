@@ -19,7 +19,7 @@
 # can be compared with the MN5 runs of the same seed. --mem is per node.
 # Override any #SBATCH line on the sbatch command line (-A, -p, --time, ...).
 #
-# One-time setup first: edit g100_env.sh, then  bash g100_setup.sh  (login node)
+# One-time setup first:  bash g100_setup.sh  (login node; venv from wheels_g100/)
 # NEST is NOT used here; run.sh is the old NEST thalamus-only path.
 
 set -euo pipefail

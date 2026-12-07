@@ -236,3 +236,6 @@ neuron/x86_64/
 
 # JetBrains IDE
 .idea/
+
+# offline NEURON wheels for Galileo100 (rsync only, never committed)
+wheels_g100/
