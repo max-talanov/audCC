@@ -83,8 +83,16 @@ for s in 0 1 2 3 4 5 6 7; do
 done
 ```
 
-Account `EIRI_E_LSNMIF`, partition `g100_usr_prod`, 3 nodes, 100 tasks, 1 h are set in the script (override with
+Account `EIRI_E_LSNMIF`, partition `g100_usr_prod`, 3 nodes, 100 tasks, 2 h are set in the script (override with
 `-A`, `-p`, `--time`). Each log must show `NEURON sees 100 ranks`, `tstop 120000 ms`, `total cells 5031`.
+
+First G100 run (2026-12-07): seeds 3, 5, 7 took about 600 s; seeds 0, 1, 2, 4, 6 were killed at the old 1 h limit
+with no error (cause unknown: very slow or stuck), hence the 2 h limit now.
+
+Recording (since 2026-12-09): `--vm-record 10` keeps 10 **randomly chosen** cells per population (the same gids in
+every seed; before, the first 10 gids, which in L5 were near-identical cells) sampled every 1 ms (`--vm-dt`), plus
+the mean of every population; about 48 MB per 120 s run. Spike times of all cells are always stored exactly
+(`times`, `gids`). Use `TAG=v120r_s$s` for the reruns so the first V120 files are not overwritten.
 
 ## 5. Copy back (on the Mac, from the repo root)
 

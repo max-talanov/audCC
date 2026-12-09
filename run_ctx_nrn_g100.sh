@@ -6,7 +6,7 @@
 #SBATCH --ntasks=100
 #SBATCH --cpus-per-task=1
 #SBATCH --mem=100G
-#SBATCH --time=01:00:00
+#SBATCH --time=02:00:00
 #SBATCH --partition=g100_usr_prod
 #SBATCH --account=EIRI_E_LSNMIF
 #

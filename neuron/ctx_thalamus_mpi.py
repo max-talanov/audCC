@@ -640,12 +640,19 @@ class ParallelCorticoThalamicNet:
     # ------------------------------------------------------ membrane potential
     def record_vm(self, n_sample=10, dt_ms=1.0, tstop=None):
         """Opt-in: record the soma potential of EVERY local cell every dt_ms (for the
-        per-population mean) and keep the traces of the first n_sample cells of each
-        population. Call before run(). Does not change the dynamics (a Vector.record
-        only reads v), so spikes are identical to a run without it."""
-        self._vm = {"dt": dt_ms, "n_sample": n_sample, "pops": {}}
-        for pop in self.POPS:
+        per-population mean) and keep the traces of n_sample cells of each population,
+        drawn at random (fixed RNG, independent of --het-seed, so the same gids in every
+        seed and on every rank). Call before run(). Does not change the dynamics (a
+        Vector.record only reads v), so spikes are identical to a run without it.
+        Memory: about 8 bytes x tstop/dt per local cell (50 MB per rank for 50 cells,
+        120 s, 1 ms); the npz holds only the sampled cells (4 bytes x tstop/dt each)."""
+        self._vm = {"dt": dt_ms, "n_sample": n_sample, "pops": {}, "sample": {}}
+        for k, pop in enumerate(self.POPS):
             lo, hi = self.ranges[pop]
+            rng = np.random.default_rng(7919 + k)
+            m = min(n_sample, hi - lo)
+            self._vm["sample"][pop] = set(int(x) for x in
+                                          rng.choice(np.arange(lo, hi), m, replace=False))
             vecs = []
             for gid in range(lo, hi):
                 if int(self.pc.gid_exists(gid)) == 0:
@@ -676,7 +683,7 @@ class ParallelCorticoThalamicNet:
                 part = np.zeros(n)
                 part[:m] = a[:m]
                 acc.add(h.Vector(part))
-                if gid - lo < self._vm["n_sample"]:
+                if gid in self._vm["sample"][pop]:
                     mine.append((gid, part.astype(np.float32)))
             self.pc.allreduce(acc, 1)                      # elementwise sum over ranks
             gathered = self.pc.py_gather(mine, 0)
@@ -909,9 +916,11 @@ def main():
                          "to the reference model's declared 3050)")
     ap.add_argument("--out", default="")
     ap.add_argument("--vm-record", type=int, default=0,
-                    help="record soma Vm: mean of every population plus the traces of the "
-                         "first N cells of each (0 = off, the default; does not change spikes)")
-    ap.add_argument("--vm-dt", type=float, default=1.0, help="Vm sampling interval, ms")
+                    help="record soma Vm: mean of every population plus the traces of N "
+                         "randomly chosen cells of each (same gids in every seed; 0 = off, the "
+                         "default; does not change spikes)")
+    ap.add_argument("--vm-dt", type=float, default=1.0,
+                    help="Vm sampling interval, ms (spike times of all cells are stored exactly anyway)")
     ap.add_argument("--bench", action="store_true",
                     help="scaling benchmark: several sizes, 1 s each")
     ap.add_argument("--bench-scales", default="0.1,0.5,1.0,1.65",
